@@ -1,0 +1,39 @@
+name: bench-linux
+on:
+  push:
+    branches: [bench-linux]
+  workflow_dispatch:
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Old and new trees
+        run: |
+          git worktree add old d2601d8b71c2cd1c084f310d666708bd58c41cdf
+          git worktree add new fd9c5acce3cd1efd3663558c43cfe7df2083ba3a
+          uname -m; lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: Build
+        run: |
+          rustup default stable && rustc -V
+          for v in old new; do (cd linux-bench/x_$v && cargo build -q --release); done
+      - name: Inputs
+        run: |
+          mkdir -p in
+          cp grammars/benches/data.json in/data.json
+          cp grammars/benches/main.i18n.json in/main_i18n.json
+          cp grammars/benches/requests.http in/requests.http
+          cp grammars/tests/examples.toml in/examples.toml
+          cp grammars/resources/test/tomlfuzzsample1.toml in/fuzz1.toml
+          curl -sSfL -o in/wpt_setters.json https://raw.githubusercontent.com/web-platform-tests/wpt/befe66343e5f21dc464c8c772c6d20695936714f/url/resources/setters_tests.json
+          ls -la in
+      - name: Compare (old = master, new = PR)
+        run: |
+          python3 linux-bench/ab.py old,new 15 0.3 in/*
+          PEST_ED=1 python3 linux-bench/ab.py old,new 15 0.3 in/*.json

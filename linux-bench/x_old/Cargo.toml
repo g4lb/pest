@@ -1,0 +1,10 @@
+[package]
+name="x"
+version="0.0.0"
+edition="2021"
+[dependencies]
+pest={path="../../old/pest"}
+pest_grammars={path="../../old/grammars"}
+[profile.release]
+debug=0
+[workspace]
