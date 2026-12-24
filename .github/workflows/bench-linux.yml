@@ -40,7 +40,9 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target-crit
+      # One target dir per tree: with a shared one, cargo reuses the master build
+      # for the PR tree. The baselines go to one shared criterion dir.
+      CRITERION_HOME: ${{ github.workspace }}/criterion
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,13 +53,17 @@ jobs:
           git worktree add new $NEW
           rustup default stable && rustc -V
           uname -m; lscpu | grep -E "Model name"
+          for v in old new; do (cd $v && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target-$v cargo bench -q -p pest_grammars --bench json --bench http --no-run); done
+          echo "old: $(nm $(find target-old/release -name 'json-*' -type f -executable | head -1) | grep -c handle_string_parse_result) new: $(nm $(find target-new/release -name 'json-*' -type f -executable | head -1) | grep -c handle_string_parse_result)"
+          test "$(nm $(find target-old/release -name 'json-*' -type f -executable | head -1) | grep -c handle_string_parse_result)" = 0
+          test "$(nm $(find target-new/release -name 'json-*' -type f -executable | head -1) | grep -c handle_string_parse_result)" -gt 0
       - name: master -> PR
         run: |
-          (cd old && cargo bench -q -p pest_grammars --bench json --bench http -- --save-baseline master --noplot)
-          (cd old && cargo bench -q -p pest --bench stack --bench pratt -- --save-baseline master --noplot)
-          (cd new && cargo bench -q -p pest_grammars --bench json --bench http -- --baseline master --noplot)
-          (cd new && cargo bench -q -p pest --bench stack --bench pratt -- --baseline master --noplot)
+          (cd old && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target-old cargo bench -q -p pest_grammars --bench json --bench http -- --save-baseline master --noplot)
+          (cd old && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target-old cargo bench -q -p pest --bench stack --bench pratt -- --save-baseline master --noplot)
+          (cd new && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target-new cargo bench -q -p pest_grammars --bench json --bench http -- --baseline master --noplot)
+          (cd new && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target-new cargo bench -q -p pest --bench stack --bench pratt -- --baseline master --noplot)
       - name: PR -> master (reverse order)
         run: |
-          (cd new && cargo bench -q -p pest_grammars --bench json --bench http -- --save-baseline pr --noplot)
-          (cd old && cargo bench -q -p pest_grammars --bench json --bench http -- --baseline pr --noplot)
+          (cd new && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target-new cargo bench -q -p pest_grammars --bench json --bench http -- --save-baseline pr --noplot)
+          (cd old && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target-old cargo bench -q -p pest_grammars --bench json --bench http -- --baseline pr --noplot)
