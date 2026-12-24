@@ -1,0 +1,21 @@
+[package]
+name = "gg"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pest = { path = "../../old/pest" }
+pest_grammars = { path = "../../old/grammars" }
+
+[dev-dependencies]
+gungraun = "=0.20.2"
+
+[[bench]]
+name = "parse"
+harness = false
+
+[profile.bench]
+debug = true
+
+[workspace]

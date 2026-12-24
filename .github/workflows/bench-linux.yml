@@ -3,37 +3,61 @@ on:
   push:
     branches: [bench-linux]
   workflow_dispatch:
+env:
+  OLD: d2601d8b71c2cd1c084f310d666708bd58c41cdf
+  NEW: fd9c5acce3cd1efd3663558c43cfe7df2083ba3a
 jobs:
-  bench:
+  gungraun:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-gg
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Old and new trees
+      - name: Setup
         run: |
-          git worktree add old d2601d8b71c2cd1c084f310d666708bd58c41cdf
-          git worktree add new fd9c5acce3cd1efd3663558c43cfe7df2083ba3a
-          uname -m; lscpu | grep -E "Model name|^CPU\(s\)"
-      - name: Build
-        run: |
-          rustup default stable && rustc -V
-          for v in old new; do (cd linux-bench/x_$v && cargo build -q --release); done
-      - name: Inputs
-        run: |
+          git worktree add old $OLD
+          git worktree add new $NEW
+          sudo apt-get update -q && sudo apt-get install -y -q valgrind
+          rustup default stable && rustc -V && valgrind --version
+          cargo install -q gungraun-runner --version 0.20.2 --locked
           mkdir -p in
-          cp grammars/benches/data.json in/data.json
-          cp grammars/benches/main.i18n.json in/main_i18n.json
-          cp grammars/benches/requests.http in/requests.http
-          cp grammars/tests/examples.toml in/examples.toml
-          cp grammars/resources/test/tomlfuzzsample1.toml in/fuzz1.toml
           curl -sSfL -o in/wpt_setters.json https://raw.githubusercontent.com/web-platform-tests/wpt/befe66343e5f21dc464c8c772c6d20695936714f/url/resources/setters_tests.json
-          ls -la in
-      - name: Compare (old = master, new = PR)
+          uname -m; lscpu | grep -E "Model name"
+      - name: master (save baseline)
+        run: cd linux-bench/gg_old && cargo bench -q -- --save-baseline=master
+      - name: PR (compare with master)
+        run: cd linux-bench/gg_new && cargo bench -q -- --baseline=master
+  criterion:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-crit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Setup
         run: |
-          python3 linux-bench/ab.py old,new 15 0.3 in/*
-          PEST_ED=1 python3 linux-bench/ab.py old,new 15 0.3 in/*.json
+          git worktree add old $OLD
+          git worktree add new $NEW
+          rustup default stable && rustc -V
+          uname -m; lscpu | grep -E "Model name"
+      - name: master -> PR
+        run: |
+          (cd old && cargo bench -q -p pest_grammars --bench json --bench http -- --save-baseline master --noplot)
+          (cd old && cargo bench -q -p pest --bench stack --bench pratt -- --save-baseline master --noplot)
+          (cd new && cargo bench -q -p pest_grammars --bench json --bench http -- --baseline master --noplot)
+          (cd new && cargo bench -q -p pest --bench stack --bench pratt -- --baseline master --noplot)
+      - name: PR -> master (reverse order)
+        run: |
+          (cd new && cargo bench -q -p pest_grammars --bench json --bench http -- --save-baseline pr --noplot)
+          (cd old && cargo bench -q -p pest_grammars --bench json --bench http -- --baseline pr --noplot)
